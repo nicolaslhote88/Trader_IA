@@ -15,7 +15,7 @@ class StatusTests(unittest.TestCase):
                                  [], {"paper": True}, self.now_at, self.now)
         self.assertEqual(RED, account.state)
         self.assertIn("simulation", account.detail)
-        self.assertEqual(RED, decision_signal(self.now, "2026-11-20", account).state)
+        self.assertEqual(RED, decision_signal(self.now, None, account).state)
         self.assertEqual(RED, reconcile_signal(self.now, "2026-11-20T22:15:04+00:00").state)
 
     def test_missing_and_partial(self):
@@ -30,6 +30,11 @@ class StatusTests(unittest.TestCase):
 
     def test_expected_previous_session_and_holiday(self):
         broker = Signal(GREEN, "Connecté")
-        self.assertEqual(GREEN, decision_signal(self.now, "2026-11-20T16:10:00Z", broker).state)
+        start = "2026-11-20T16:10:00Z"
+        finish = "2026-11-20T16:15:00Z"
+        ok = decision_signal(self.now, (start, finish, 3, 18, 2), broker)
+        self.assertEqual((GREEN, finish), (ok.state, ok.at))
+        for evidence in [(start, finish, 2, 18, 2), (start, finish, 3, 18, 0), (start, None, 3, 0, 0)]:
+            self.assertEqual(AMBER, decision_signal(self.now, evidence, broker).state)
         holiday = datetime(2026, 12, 25, 13, tzinfo=timezone.utc)
         self.assertEqual(GREY, decision_signal(holiday, None, broker).state)

@@ -12545,7 +12545,7 @@ if page == "Dashboard Trading":
                 f"positions={safe_float(v4_diag.get('positions_equity_eur')):,.2f} EUR, "
                 f"snapshot actions={safe_float(v4_diag.get('snapshot_equity_eur')):,.2f} EUR, "
                 f"ecart={pos_equity_gap_v4:+,.2f} EUR. "
-                "Les KPI Valeur/P&L utilisent NetLiq IBKR; les tableaux positions peuvent contenir une ligne en retard apres execution."
+                "La valeur du compte utilise la valeur liquidative fournie par IBKR. Le total titres du courtier et la somme des lignes converties en euros sont deux valorisations distinctes."
             )
         if fills_count_v4 > 0 and cost_rows_v4 < fills_count_v4:
             st.warning(f"{fills_count_v4 - cost_rows_v4} fill(s) V4 n'ont pas encore de ligne `core.fill_costs` associee.")

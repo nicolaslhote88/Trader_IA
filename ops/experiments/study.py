@@ -1,5 +1,5 @@
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from collections import defaultdict
 import sys
 
@@ -326,7 +326,12 @@ def run():
             incremental_paid_usd=0,
         )
     )
+    # Each filename is written atomically with the UTC capture time and content hash.
+    # Publish only timestamps from the private archive.
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=5)).date().isoformat()
+    recent_captures = [checked(f)["at"] for f in captures if f.name[:10] >= cutoff]
     report = dict(
+        capture_history=dict(first=checked(captures[0])["at"], times=recent_captures),
         created=datetime.now(timezone.utc).isoformat(),
         at=latest["at"],
         input=path.name,

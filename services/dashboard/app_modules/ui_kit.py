@@ -79,7 +79,8 @@ def account_signal(probe, positions, pilot, observed, now):
     return Signal(GREEN, status, "Quantités conformes à la clôture officielle.", at)
 
 
-def decision_signal(now, run, broker, blocked=None):
+def decision_signal(now, evidence, broker, blocked=None):
+    run, finished, models, votes, decisions = evidence or (None, None, 0, 0, 0)
     local = now.astimezone(PARIS)
     day = local.date()
     if not trading_day(day):
@@ -97,7 +98,10 @@ def decision_signal(now, run, broker, blocked=None):
         return Signal(RED, "Décision attendue absente", "Dernier consensus inscrit au registre.", run)
     if blocked and timestamp(blocked.get("at")) and timestamp(blocked["at"]) >= stamp:
         return Signal(AMBER, "Décision avec incident", str(blocked.get("reason") or "Contrôle avant ordre"), run)
-    return Signal(GREEN, "Consensus enregistré", "Décision datée dans le registre AG1.", run)
+    detail = f"{models} modèles · {votes} votes · {decisions} décisions au registre."
+    if not finished or models < 3 or not votes or not decisions:
+        return Signal(AMBER, "Consensus à vérifier", detail, finished or run)
+    return Signal(GREEN, "Consensus enregistré", detail, finished)
 
 
 def reconcile_signal(now, at):

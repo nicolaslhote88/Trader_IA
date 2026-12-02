@@ -1,6 +1,7 @@
 import plotly.graph_objects as go
 import streamlit as st
 from .navigation import select_page
+from .report_dates import chart_rows, common_close, expense_dates
 from .ui_kit import (AMBER, RED, chart, date_fr, fmt, freshness_chip, metrics, pct,
                      status_tile, timestamp, verdict_card)
 
@@ -10,8 +11,8 @@ SERIES = {"account": ("Compte", "#4ea1ff"), "world": ("ETF monde", "#cfd3d8"),
 
 def returns_chart(p, basket=False):
     rows = p.get("series") or []
-    end = rows[-1] if rows else {}
-    a, w, matched = [end.get(k) for k in ("account", "world", "matched")]
+    close = common_close(rows)
+    a, w, matched = [close.get(k) for k in ("account", "world", "matched")]
     if a is not None and w is not None:
         st.subheader(f"Le compte est {fmt(abs(a-w)*100, ' points', 1)} {'sous' if a < w else 'au-dessus de'} l’ETF monde")
     else:
@@ -20,7 +21,7 @@ def returns_chart(p, basket=False):
     for key, (label, color) in SERIES.items():
         if key == "basket" and not basket:
             continue
-        pts = [(r["date"], None if r.get(key) is None else 100*r[key]) for r in rows
+        pts = [(r["date"], None if r.get(key) is None else 100*r[key]) for r in chart_rows(rows)
                if key != "basket" or (p.get("freeze") and r["date"] >= p["freeze"])]
         if not any(y is not None for _, y in pts):
             continue
@@ -28,11 +29,16 @@ def returns_chart(p, basket=False):
                         line=dict(color=color, dash="dot" if key == "matched" else "solid"),
                         hovertemplate="%{x} · %{y:.2f} %<extra>"+label+"</extra>")
     if fig.data and basket:
-        endpoints = sorted(((trace.y[-1], trace) for trace in fig.data if trace.y[-1] is not None), key=lambda item:item[0])
+        endpoints = []
+        for trace in fig.data:
+            point = next(((x, y) for x, y in reversed(list(zip(trace.x, trace.y))) if y is not None), None)
+            if point:
+                endpoints.append((point[1], point[0], trace))
+        endpoints.sort(key=lambda item: item[0])
         prior = None
-        for value,trace in endpoints:
+        for value,x,trace in endpoints:
             label_y = value if prior is None else max(value,prior+.6)
-            fig.add_annotation(x=trace.x[-1],y=label_y,text=trace.name,showarrow=False,xanchor="left",xshift=4,
+            fig.add_annotation(x=x,y=label_y,text=trace.name,showarrow=False,xanchor="left",xshift=4,
                                font=dict(color=trace.line.color,size=11))
             prior=label_y
         fig.update_layout(showlegend=False)
@@ -46,7 +52,10 @@ def returns_chart(p, basket=False):
     metrics([("Compte", pct(a)), ("ETF monde", pct(w))])
     if None not in (a,w,matched):
         st.caption(f"À exposition comparable, l’ETF fait {pct(matched)}. Le cash explique {fmt((matched-w)*100, ' points')} de l’écart. Les titres et les frais expliquent {fmt((a-matched)*100, ' points')}.")
-    freshness_chip("Rendements à la clôture", p.get("end"), 3*1440)
+    freshness_chip("Clôture commune du compte et de l’ETF", close.get("date"), 3*1440)
+    if rows and rows[-1].get("date") != close.get("date"):
+        latest = rows[-1]
+        st.caption(f"Dernière clôture du compte · {date_fr(latest.get('date'))} · {pct(latest.get('account'))}.")
 
 
 def actions(d):
@@ -54,7 +63,7 @@ def actions(d):
     out = []
     if signals["Compte réel"].state == RED:
         out.append((0,"Avant 17 h 10","Reconnecter la Gateway au compte réel."))
-    if signals["Décision AG1 de 17 h 10"].state == RED and signals["Compte réel"].state != RED:
+    if signals["Décision AG1 de 17 h 10"].state in (RED, AMBER) and signals["Compte réel"].state != RED:
         out.append((0,"Avant 17 h 10","Examiner la dernière décision écrite au registre AG1."))
     if signals["Rapprochement du portefeuille"].state == RED:
         out.append((0,"À vérifier","Contrôler la prochaine écriture de rapprochement du portefeuille."))
@@ -107,7 +116,12 @@ def render(d):
         if not todo:
             st.caption("Aucune action identifiée sur les données disponibles.")
         st.metric("Résultat après dépenses IA documentées",fmt(p.get("after_documented")," €"))
-        st.caption(f"Résultat du compte {fmt(p.get('gross'),' €')} · dépenses IA documentées {fmt(p.get('api_documented'),' €')} · au {date_fr(p.get('flow_end'))}.")
+        first, last = expense_dates(p, d["economic"].get("usage", {}))
+        st.caption(f"Dépenses IA documentées du {date_fr(first)} au {date_fr(last)} · {fmt(p.get('api_documented'),' €')}.")
+        if p.get("flow_end") and p.get("end") and p["flow_end"] < p["end"]:
+            st.caption(f"Calcul en attente des flux IBKR du compte après le {date_fr(p['flow_end'])} pour la valorisation du {date_fr(p['end'])}.")
+        else:
+            st.caption(f"Résultat du compte · {fmt(p.get('gross'),' €')}. Flux IBKR arrêtés au {date_fr(p.get('flow_end'))}.")
     with st.expander("Détails et preuves",key="proof_Cockpit"):
         st.write("Le compte utilise la sonde IBKR. La valeur rapprochée provient du registre de portefeuille. Les comparaisons utilisent les publications économiques datées.")
         for label,signal,page in tiles:

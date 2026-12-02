@@ -4,6 +4,7 @@ from statistics import median
 
 import plotly.graph_objects as go
 import streamlit as st
+from .report_dates import expense_dates
 from .ui_kit import chart, date_fr, fmt, freshness_chip, metrics, pct, verdict_card
 
 COLORS = {"Commissions":"#4ea1ff", "OpenAI":"#10b981", "Anthropic":"#f5c76b", "DeepSeek":"#c084fc"}
@@ -23,10 +24,28 @@ def render(d):
     api = p.get("api_documented")
     total = fees + api if None not in (fees,api) else None
     days = (end-begin).days if dated else None
-    req = total/nav*365/days if total is not None and nav and days and days>0 else None
-    verdict_card(f"Les coûts documentés atteignent **{fmt(total,' €')}** sur {len(scoped)} mois, soit {pct(total/nav)} du capital de départ. Les couvrir représente **{fmt(req*100 if req is not None else None,' points par an',1)}** de rendement supplémentaire." if total is not None and nav else "Le coût sur la période est indisponible.")
+    first_api, last_api = expense_dates(p, u)
+    flex_end = d["account"].get("end")
+    req = None
+    if days and days > 0 and nav and flex_end and flex_end >= p["end"]:
+        ranges = u.get("provider_ranges", {})
+        period = [(begin + timedelta(days=i)).isoformat() for i in range(days+1)]
+        covered = all(any(lo <= day <= hi for lo, hi in ranges.get(provider, []))
+                      for provider in ("OpenAI", "Anthropic", "DeepSeek") for day in period)
+        trades = d["account"].get("trades")
+        daily = u.get("daily_project_eur")
+        if covered and trades is not None and daily is not None:
+            charges = [t.get("fee") for t in trades
+                       if p["start"].replace("-", "") <= t["date"] <= p["end"].replace("-", "")]
+            charges.extend(value for day, value in daily.items() if p["start"] <= day <= p["end"])
+            if all(value is not None for value in charges):
+                req = sum(map(float, charges))/nav*365/days
+    verdict_card(f"Les coûts documentés atteignent **{fmt(total,' €')}**, soit {pct(total/nav)} du capital de départ." if total is not None and nav else "Le coût sur la période est indisponible.")
     metrics([("Commissions",fmt(fees," €")),("Dépenses IA documentées",fmt(api," €")),("Coût documenté",fmt(total," €")),("Rendement nécessaire par an",pct(req))])
-    freshness_chip("Comptes arrêtés au",p.get("end"),4320)
+    freshness_chip("Commissions IBKR arrêtées au", flex_end, 4320)
+    st.caption(f"Dépenses IA documentées du {date_fr(first_api)} au {date_fr(last_api)}.")
+    if req is None:
+        st.caption("L’annualisation exige des commissions et des dépenses IA documentées sur toute la période de rendement.")
     st.caption("Taxes sur transactions et VPS exclus. Les dépenses IA suivent les justificatifs disponibles.")
     selected = st.radio("Lecture des coûts",["Par mois","Barème et taille des ordres"],horizontal=True,key="cost_charts")
     if selected == "Par mois":
@@ -57,7 +76,7 @@ def render(d):
                     gaps.append(name+" "+k)
         if gaps:
             st.warning("Justificatifs absents ou partiels · "+", ".join(gaps)+".")
-        st.caption("Les barres utilisent les totaux mensuels fournisseurs. Le montant en tête est arrêté à la date du compte.")
+        st.caption("Les barres utilisent les totaux mensuels fournisseurs. Le total en tête additionne les commissions et les dépenses IA documentées aux dates indiquées.")
     else:
         items=o.get("orders",[])
         ref=[r for r in items if r.get("date","") < "2026-11-20"]

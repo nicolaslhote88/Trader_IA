@@ -49,11 +49,19 @@ def render(d):
     now=d["now"]
     census=[c.get("at") for c in d["research"].get("census",[])]
     complete=any(timestamp(v) and timestamp(v)<=now-timedelta(hours=72) for v in census)
-    histories={"Recherche":census if complete else None, "Expériences":None,
+    history = d["experiments"].get("capture_history", {})
+    first = timestamp(history.get("first"))
+    created = timestamp(d["experiments"].get("created"))
+    experiment_times = history.get("times") if first and first <= now-timedelta(hours=72) else None
+    histories={"Recherche":census if complete else None, "Expériences":experiment_times,
                "Rapprochement":d["writes"]["pf_times"] if d["writes"]["snapshot"][0] else None}
     fig=go.Figure()
     for name,stamps in histories.items():
         planned=slots(now,name)
+        if name == "Expériences" and stamps is not None:
+            if not created or any(t + timedelta(minutes=10) <= now and t > created for t in planned):
+                st.caption("Expériences · l’historique publié le "+date_fr(d["experiments"].get("created"))+" attend une nouvelle collecte.")
+                continue
         if stamps is None:
             st.caption(name+f" · historique complet des écritures indisponible sur 72 h ({len(planned)} passages prévus).")
             continue

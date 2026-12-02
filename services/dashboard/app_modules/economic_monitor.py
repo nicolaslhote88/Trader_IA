@@ -5,6 +5,9 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from .report_dates import chart_rows, common_close, expense_dates
+from .ui_kit import date_fr
+
 REPORT=Path("/files/duckdb/economic_reporting/report.json")
 VIEWS=("Coût des ordres","Dépenses IA","Rendements comparés")
 
@@ -74,7 +77,11 @@ def expenses(u):
     calls=[r for r in u["calls"] if r["producer"]=="AG1"]
     choices=sorted({r["execution"] for r in calls},reverse=True)
     if choices:
-        eid=st.selectbox("Exécution du consensus",choices,index=choices.index(28587) if 28587 in choices else 0)
+        mismatches = [r for r in calls if r.get("registry") and r.get("requested") and r["registry"] != r["requested"]]
+        if mismatches:
+            st.caption(f"{len(mismatches)} appels avec un modèle demandé différent du registre. Le modèle retourné figure dans la trace lorsqu’il est disponible.")
+            grid(mismatches, [("execution","Exécution"), ("at","Date"), ("requested","Demandé"), ("registry","Registre"), ("returned","Retourné")])
+        eid=st.selectbox("Exécution du consensus",choices)
         rs=[r for r in calls if r["execution"]==eid]
         st.write(f"{sum(r['input'] or 0 for r in rs):,} tokens d’entrée observés.".replace(","," "))
         grid(rs,[("provider","Fournisseur"),("requested","Modèle demandé"),("registry","Modèle du registre"),("returned","Modèle retourné"),("input","Entrée"),("output","Sortie déclarée"),("output_reliable","Sortie exploitable"),("cache_read","Cache lu"),("cache_write","Cache écrit"),("prompt","Version du prompt"),("ms","Durée (ms)"),("cost_export_usd","Coût directement rapproché ($)"),("allocated_estimate_usd","Quote-part estimée ($)")])
@@ -83,22 +90,25 @@ def expenses(u):
         st.caption("Le compteur de sortie OpenAI peut afficher zéro avec une proposition effectivement produite. Le coût complet de la décision reste ouvert si un de ses appels manque de justificatif.")
     st.download_button("Télécharger les appels et les ventilations",json.dumps(u,ensure_ascii=False),"consommations-ia.json")
 
-def performance(p):
+def performance(p, usage):
     st.subheader(f"Performance à la clôture du {p['end']}")
     last=p["series"][-1];a,b,c=st.columns(3)
     a.metric("Valeur officielle IBKR",fmt(last["nav"]," €"));b.metric("TWR officiel depuis l’ouverture",fmt(100*last["twr"]," %"));c.metric("Résultat du compte après API documentées",fmt(p["after_documented"]," €"))
-    st.caption(f"Dépenses API documentées converties en euros jusqu’à cette clôture : {fmt(p['api_documented'],' €')}. "+("Les trois exports couvrent la période." if p["api_covered"] else "Des périodes fournisseur restent sans export. Le résultat économique complet reste ouvert.")+" Les frais et taxes prélevés dans le compte sont déjà inclus dans la NAV.")
+    first_api, last_api = expense_dates(p, usage)
+    st.caption(f"Dépenses API documentées du {date_fr(first_api)} au {date_fr(last_api)} · {fmt(p['api_documented'],' €')}. "+("Les trois exports couvrent la période." if p["api_covered"] else "Des périodes fournisseur restent sans export. Le résultat économique complet reste ouvert.")+" Les frais et taxes prélevés dans le compte sont déjà inclus dans la NAV.")
     st.write(f"Comparaison cumulée depuis le {p['start']}. Le panier conservé commence le {p['freeze']}.")
-    df=pd.DataFrame(p["series"]).set_index("date")[["account","world","matched","basket"]]*100
+    df=pd.DataFrame(chart_rows(p["series"])).set_index("date")[["account","world","matched","basket"]]*100
     df.columns=["Compte IBKR","Fonds mondial","Fonds à exposition de la veille","Panier conservé depuis le 30 octobre"]
     st.line_chart(df,y_label="Rendement (%)")
-    if None not in (last["world"],last["matched"],last["account"]):
-        st.caption("Sur cette fenêtre, l’écart entre l’exposition effective et la pleine exposition est de "
+    last = common_close(p["series"])
+    if last and last.get("matched") is not None:
+        st.caption(f"À la clôture commune du {date_fr(last['date'])}, l’écart entre l’exposition effective et la pleine exposition est de "
                    +fmt(100*(last["matched"]-last["world"])," points")+". Le compte s’écarte ensuite du témoin à exposition comparable de "
                    +fmt(100*(last["account"]-last["matched"])," points")+". Ce second écart regroupe sélection, pondérations, devises et frais.")
     st.subheader("Rendements mensuels et résultat après dépenses")
-    rows=[{**r,**{k:r[k]*100 if r[k] is not None else None for k in ("account","world","matched","basket")}} for r in p["months"]]
-    grid(rows,[("month","Mois"),("start","Base"),("end","Clôture"),("nav","NAV (€)"),("flow","Flux externes (€)"),("account","Compte (%)"),("world","Monde (%)"),("matched","Exposition veille (%)"),("basket","Conservation (%)"),("api_eur","API documentées (€)"),("api_covered","Exports API complets"),("net_eur","Résultat mensuel après API (€)")])
+    fund_dates = {r["date"]: r.get("fund_date") for r in p["series"]}
+    rows=[{**r,"fund_base":fund_dates.get(r["start"]), "fund_end":fund_dates.get(r["end"]),**{k:r[k]*100 if r[k] is not None else None for k in ("account","world","matched","basket")}} for r in p["months"]]
+    grid(rows,[("month","Mois"),("start","Base"),("end","Clôture du compte"),("fund_base","Base ETF"),("fund_end","Dernier cours ETF"),("nav","NAV (€)"),("flow","Flux externes (€)"),("account","Compte (%)"),("world","Monde (%)"),("matched","Exposition veille (%)"),("basket","Conservation (%)"),("api_eur","API documentées (€)"),("api_covered","Exports API complets"),("net_eur","Résultat mensuel après API (€)")])
     grid([{"date":d,"amount":v} for d,v in p["flows"]],[("date","Date du flux externe"),("amount","Montant (€)")])
     with st.expander("Conventions et reproduction de l’audit"):
         st.write("Le fonds EUNL.DE capitalise les dividendes. Les témoins utilisent des cours ajustés, un cash à rendement nul et des transactions simulées sans frais. Le second applique à chaque séance Xetra l’exposition observée à la clôture précédente. Une fermeture de Xetra conserve la dernière valeur et sa date. Les titres du panier utilisent leur propre clôture et les cours de change en EUR. Des horaires de clôture différents limitent l’interprétation à la journée.")
@@ -130,4 +140,8 @@ def render(view):
     value=data[section];when=value["published"]
     if (datetime.now(timezone.utc)-datetime.fromisoformat(when)).total_seconds()>4500:
         st.warning("Publication en retard. Dernier calcul du "+when)
-    fn(value);st.caption("Dernière publication du VPS · "+when)
+    if section == "performance":
+        performance(value, data.get("usage", {}))
+    else:
+        fn(value)
+    st.caption("Dernière publication du VPS · "+when)

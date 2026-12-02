@@ -1,6 +1,7 @@
 import plotly.graph_objects as go
 import streamlit as st
 from .cockpit import returns_chart
+from .report_dates import common_close
 from .ui_kit import chart, date_fr, fmt, freshness_chip, metrics, pct, verdict_card
 
 
@@ -9,7 +10,9 @@ def waterfall(account, performance):
     if not rows or not performance.get("start") or not performance.get("end"):
         return None
     months = [r for r in account.get("months", []) if performance["start"][:7].replace("-", "") <= r["key"] <= performance["end"][:7].replace("-", "")]
-    first, last = rows[0], rows[-1]
+    first, last = rows[0], common_close(rows)
+    if last.get("date") != performance["end"]:
+        return None
     nav = first.get("nav")
     a, w, m = [last.get(k) for k in ("account", "world", "matched")]
     api = performance.get("api_documented")
@@ -25,15 +28,15 @@ def waterfall(account, performance):
 def render(d):
     a, p = d["account"], d["economic"].get("performance", {})
     rows = p.get("series") or []
-    last = rows[-1] if rows else {}
+    last = common_close(rows)
     close = a.get("close", {})
     wf = waterfall(a,p)
     names = ["ETF monde", "Cash non investi", "Commissions", "Sélection, taxes et change", "Compte", "Dépenses IA", "Résultat économique"]
-    verdict = f"Depuis le {date_fr(p.get('start'))}, le compte fait **{pct(last.get('account'))}** et l’ETF monde **{pct(last.get('world'))}**."
+    verdict = f"Du {date_fr(p.get('start'))} au {date_fr(last.get('date'))}, le compte fait **{pct(last.get('account'))}** et l’ETF monde **{pct(last.get('world'))}**."
     if wf:
         i = max(range(1,4), key=lambda i:abs(wf[0][i]))
         verdict += f" Le principal poste de l’écart est « {names[i]} » ({fmt(wf[0][i], ' €')})."
-    verdict_card(verdict if rows else "Le rendement comparé du compte est indisponible.")
+    verdict_card(verdict if last else "Le rendement comparé du compte est indisponible.")
     freshness_chip("Relevé officiel IBKR", a.get("end"), 4320)
     pos = a.get("positions")
     complete = pos is not None and all(r.get("value") is not None and r.get("cost") is not None for r in pos)
@@ -47,7 +50,10 @@ def render(d):
         returns_chart(p, basket=True)
         st.subheader("Ce qui explique le résultat en euros")
         if not wf:
-            st.caption("Décomposition indisponible sur la fenêtre publiée.")
+            if rows and last.get("date") != p.get("end"):
+                st.caption("La décomposition en euros attend le cours de l’ETF à la date de valorisation du compte.")
+            else:
+                st.caption("Décomposition indisponible sur la fenêtre publiée.")
             return
         values, residual = wf
         measures = ["absolute", "relative","relative","relative","total","relative","total"]

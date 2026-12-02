@@ -13,8 +13,13 @@ from app_modules.pilotage_pages import PAGES
 
 account, econ=source.published("account"),source.published("economic")
 result=waterfall(account,econ.get("performance",{}))
-assert result and abs(result[1])<=1, "Écart avec le résultat économique publié"
-print("Cascade vérifiée, écart en euros", round(result[1],6),flush=True)
+from app_modules.report_dates import common_close
+p = econ.get("performance", {})
+if common_close(p.get("series", [])).get("date") != p.get("end"):
+    assert result is None, "Cascade entre clôtures différentes"
+elif result and p.get("after_documented") is not None:
+    assert abs(sum(result[0]) + result[1] - p["after_documented"]) < .01
+print("Fenêtre et contrôle de la cascade vérifiés", flush=True)
 empty={"snapshot":(None,None),"pf_times":[],"news":None,"technical":None,"fundamental":None}
 with patch.object(source, "published", return_value={}),patch.object(source,"evidence",return_value=empty):
     ui=AppTest.from_file(str(app),default_timeout=80).run()

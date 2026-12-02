@@ -47,7 +47,19 @@ def evidence():
               where r.strategy_version='ag1_pf_v1_ibkr_reconcile' and p.total_value_eur is not null"""
     close = query("ag1_v4_consensus", "select cast(p.ts as varchar),p.total_value_eur " + book + " order by p.ts desc limit 1")
     captures = query("ag1_v4_consensus", "select distinct cast(p.ts as varchar) " + book + " and p.ts >= current_timestamp - interval '73 hours'")
-    return dict(snapshot=close[0] if close else (None, None), pf_times=[r[0] for r in captures] if captures is not None else None,
+    consensus = query("ag1_v4_consensus", """
+        with latest as (
+            select run_id, ts_start, ts_end from core.runs
+            where strategy_version='strategy_v4_consensus'
+              and cast(timezone('Europe/Paris', ts_start) as time) >= time '17:10:00'
+            order by ts_start desc limit 1
+        )
+        select cast(ts_start as varchar), cast(ts_end as varchar),
+               (select count(distinct model_key) from core.model_proposals p where p.run_id=r.run_id),
+               (select count(*) from core.consensus_votes v where v.run_id=r.run_id),
+               (select count(*) from core.consensus_decisions d where d.run_id=r.run_id)
+        from latest r""")
+    return dict(consensus=consensus[0] if consensus else None, snapshot=close[0] if close else (None, None), pf_times=[r[0] for r in captures] if captures is not None else None,
                 news=last("ag4_v3", "news_history", "updated_at"),
                 technical=last("ag2_v3", "technical_signals", "updated_at"),
                 fundamental=last("ag3_v2", "fundamentals_snapshot", "updated_at"))
@@ -71,7 +83,7 @@ def context(url):
     snapshots = writes["snapshot"]
     if account.state == "rouge":
         account = account._replace(at=snapshots[0], detail=account.detail+" · contrôle du direct à "+str(live[0] or "date indisponible")[:16]+" UTC")
-    run = a.get("activity", {}).get("strategy_v4_consensus")
+    run = writes.get("consensus")
     blocked = max(f.get("blocked", []), key=lambda v: v.get("at", ""), default=None)
     signals = {
         "Sources": freshness_signal(now, [writes["news"], data["quotes"].get("at")], 24 * 60, "Actualités générales et cotations publiées."),
