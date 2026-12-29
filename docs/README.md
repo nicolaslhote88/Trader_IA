@@ -1,5 +1,9 @@
 # Documentation Trader_IA
 
+**Mise à jour de l'index : 2026-12-29** (refonte du contexte : `AGENTS.md` raccourci, historique daté déplacé
+dans `operations/JOURNAL_LIVE.md`, ajout de novembre et décembre). État du jour : chaîne d'analyse en panne
+faute de crédit DeepSeek, voir [constat du 29 décembre](audits/20261229_pipeline_deepseek.md).
+
 Index mis à jour le 2026-10-06 (audit et correction de la couverture de tradabilité). Les documents datés dans `audits/`
 et `operations/` conservent volontairement les faits observés à leur date ; les
 documents ci-dessous décrivent l'état courant.
@@ -9,7 +13,11 @@ documents ci-dessous décrivent l'état courant.
 | Besoin | Référence |
 |---|---|
 | État fonctionnel du système | `architecture/etat_des_lieux.md` |
-| Instructions et garde-fous Codex | `../AGENTS.md` |
+| Instructions et garde-fous (Codex, Claude) | `../AGENTS.md` |
+| Historique daté des mises en production | `operations/JOURNAL_LIVE.md` |
+| Plan de transformation en 15 lots, réceptions, points d'exploitation | `../snapshots/pilotage_prive/` (hors Git) |
+| Dashboard de pilotage (refonte du 27/11) | `operations/20261127_dashboard_refonte_pilotage_deploy.md`, `specs/dashboard_refonte_pilotage_v1/` |
+| Connexion IBKR réelle | `audits/20261229_ibkr_connexion_audit.md`, `operations/20261229_ibkr_live_guard_alert_deployment.md` |
 | Architecture du contexte global | `architecture/global_context_architecture.md` |
 | Contrats AG5–AG9 | `architecture/ag5_ag9_data_contracts.md` |
 | Scoring du contexte global | `architecture/global_context_scoring.md` |
@@ -22,6 +30,18 @@ documents ci-dessous décrivent l'état courant.
 | Exécution et approbation IBKR | `operations/ibkr_execution.md`, `operations/order_approval_deploy_notes.md` |
 
 ## Derniers changements live
+
+- 🔴 Panne ouverte : nœuds DeepSeek refusés pour solde insuffisant, news et revues techniques IA arrêtées depuis le 16–18 décembre : [constat du 29 décembre](audits/20261229_pipeline_deepseek.md).
+
+- Connexion IBKR : cause des échecs de login réel corrigée (sonde Docker), alerte Telegram, contrôle de 07:00 sans login, refus d'ordre si mauvais compte : [audit](audits/20261229_ibkr_connexion_audit.md) · [déploiement et rollback](operations/20261229_ibkr_live_guard_alert_deployment.md).
+
+- Dashboard de pilotage : Cockpit et cinq espaces : [déploiement du 27 novembre](operations/20261127_dashboard_refonte_pilotage_deploy.md).
+
+- Plan de transformation : lots 1 à 15 déployés entre le 20 et le 26 novembre (mesures, recherche simulée, évaluation prospective). Documents hors Git dans `../snapshots/pilotage_prive/` ; résumé dans `../AGENTS.md` § Plan de transformation.
+
+- Évaluation des actualités : [plan du 2 novembre](audits/20261102_jev_news_evaluation_plan.md).
+
+- Maintenance DuckDB : défragmentations des [9 octobre](operations/20261009_duckdb_fleet_defrag.md) et [22 octobre](operations/20261022_duckdb_fleet_defrag.md).
 
 - Tradabilité : couverture AG2 quotidienne de tout l’univers hors quarantaine, réparation des historiques courts, alias de données vérifiés et fraîcheur dashboard alignée sur R8 : [audit du 6 octobre](audits/20261006_tradability_audit.md) · [déploiement et preuves](operations/20261006_tradability_deployment.md).
 
@@ -74,6 +94,8 @@ documents ci-dessous décrivent l'état courant.
 - AG4_Spé : Boursorama, Finnhub et IBKR analysés avec DeepSeek V4 Flash.
 - AG5–AG8 : actifs et consultatifs ; AG9 : dormant.
 - Forex trading : désactivé.
+- Plan de transformation : lot 13 en observation jusqu'en mai 2027, lot 14 (pilote réel) en attente d'un mandat, lot 15 sans retrait effectué.
+- Au 2026-12-29 : compte réel reconnecté ; AG2 (revue IA) et les quatre workflows de news en erreur de paiement DeepSeek.
 
 Les rapports antérieurs restent utiles pour la traçabilité, mais leur section
 « reste à faire » ne prévaut jamais sur `AGENTS.md`, le présent index et les

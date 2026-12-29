@@ -1,5 +1,7 @@
 # État des lieux fonctionnel — Trader_IA
 
+> **Lecture au 29/12/2026.** Le socle décrit ci-dessous (consolidé le 06/08, mis à jour par notes jusqu'au 06/10) reste valable. Il ne couvre pas le plan de transformation de novembre : voir la section 9 en fin de document. État du jour et panne en cours : `AGENTS.md` § État courant et [constat du 29 décembre](../audits/20261229_pipeline_deepseek.md).
+
 > Recherche prédictive AG3 du 04/10/2026 : collectes historiques séparées via Yahoo existant, SEC/ESEF/BCE/ALFRED ; modèle US à 90 jours et affichage en shadow uniquement. Aucune promotion ni modification AG1. [Déploiement et limites](../operations/20261004_ag3_predictive_pipeline_deployment.md).
 
 > News, mise à jour live du 27/09/2026 : macro via DeepSeek Flash ; flux gratuits DSY/Fast Retailing et Finnhub HELD+CORE ; ordonnancement avant AG1. [Déploiement, validation et limites](../operations/20260927_news_free_flash_remediation.md). Les mentions historiques de Grok et des anciens horaires ci-dessous sont remplacées par cette note.
@@ -279,3 +281,35 @@ modèles AG1 après le préflight. Le service de recherche expose la route de lo
 La publication a été autorisée explicitement après la comparaison A1/B1/B2/A2,
 qui n'avait pas établi d'avantage stable. Scores/gates inchangés, probabilités
 prédictives toujours hors décision. [Déploiement, preuves et rollback](../operations/20261004_ag1_historical_evidence_live.md).
+
+---
+
+## 9. Plan de transformation et mesures (novembre–décembre 2026)
+
+Ajout du 29/12/2026, relevé sur le VPS et dans `snapshots/pilotage_prive/` (hors Git).
+
+**Objet.** Après l'audit de performance du 18 novembre, quinze lots ont été déployés pour mesurer ce que le
+gestionnaire décide, ce que cela coûte, et comparer des stratégies hors compte réel avant tout changement
+sur le compte. Le premier changement possible sur le compte réel est le lot 14, sur mandat de Nicolas.
+
+| Lots | Fonction | Composants sur le VPS |
+|---|---|---|
+| 1 | Journal des décisions AG1 (pack reçu, propositions, votes, consensus, ordres, exécutions) | `/opt/trader-ia/decision-journal`, minuteur `trader-ag1-journal` (minutes 04 et 34) |
+| 2–3 | Rapprochement des relevés Flex IBKR, change des exécutions, FIFO en euros | `/opt/trader-ia/verified-accounting`, minuteur `trader-lot03-report`, sortie `lot03_reporting/` |
+| 4–6 | Frais et glissement par ordre, coût de l'IA, performance officielle et témoins | `/opt/trader-ia/economic-monitor`, minuteurs `trader-economic-{market,quotes,report}`, sortie `economic_reporting/` |
+| 7–12 | Univers daté, simulateur, règle sans IA, sorties, actualités, comparaison des variantes | `/opt/trader-ia/research-sim`, minuteurs `trader-research-feed` et `trader-experiments-feed`, sortie `research_reporting/` |
+| 13–15 | Évaluation prospective, dispositif de pilote réel, dispositif de retrait | `research-sim/pilotage`, minuteur `trader-pilotage-feed` |
+
+**État.** Lot 13 en observation depuis le 26/11/2026 (quatre variantes à 10 000 € fictifs, fenêtres jusqu'au
+25/02/2027 puis au 25/05/2027, revue économique le 26/05/2027). Lot 14 : aucun capital réel attribué. Lot 15 :
+aucun retrait de production. Les relevés Flex et les pièces de coût sont alimentés à la main.
+
+**Isolation.** Ces services lisent les bases et publient des fichiers ; le calcul de recherche tourne hors
+réseau et sans identifiants de trading. Ils n'émettent aucun ordre.
+
+**Dashboard.** Refonte du 27/11/2026 (Cockpit, cinq espaces) :
+[note de déploiement](../operations/20261127_dashboard_refonte_pilotage_deploy.md).
+
+**Code source.** Branches `codex/lot01-journal-20261120` à `codex/lots13-15-pilotage` et
+`codex/dashboard-refonte-pilotage-20261127`. Au 29/12, les branches des lots 1 à 12 ne sont pas poussées et
+leurs arbres de travail sont dans `.codex-tmp/worktrees/`, ignoré par Git.

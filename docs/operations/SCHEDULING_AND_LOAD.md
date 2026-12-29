@@ -155,3 +155,34 @@ les erreurs de lock et les retards avant d’étendre le périmètre.
 
 [Audit](../audits/20261006_tradability_audit.md) ·
 [Publication, preuves et retour arrière](20261006_tradability_deployment.md).
+
+## Minuteurs systemd et crontab hors n8n (relevé du 29 décembre 2026)
+
+Relevé en lecture seule (`systemctl list-timers`, `crontab -l` de root). Les heures systemd sont en UTC sur
+le VPS. Le calendrier exact de chaque minuteur se lit dans `/etc/systemd/system/<unité>.timer`.
+
+| Unité | Rôle | Passages observés |
+|---|---|---|
+| `ibkr-live-check.timer` | Contrôle du compte réel, sans login | 07:00 Paris, quotidien |
+| `trader-ag1-journal.timer` | Journal en lecture des décisions AG1 (lot 1) | minutes 04 et 34 |
+| `trader-lot03-report.timer` | Exécutions et FIFO (lots 2–3) | minutes 08 et 38 |
+| `trader-economic-report.timer` | Rapport économique (lots 4–6) | minutes 13 et 43 |
+| `trader-economic-market.timer` | Collecte de marché | 06:36 et 20:36 UTC observés |
+| `trader-economic-quotes.timer` | Cotations autour des ordres | 16:08 UTC observé |
+| `trader-research-feed.timer` | Photographies de recherche (lots 7–9) | minutes 09 et 39 |
+| `trader-experiments-feed.timer` | Expériences sorties, actualités, votes (lots 10–12) | 11:32 et 19:32 UTC observés |
+| `trader-pilotage-feed.timer` | Évaluation prospective (lots 13–15) | minute 26 de chaque heure |
+
+Crontab de root :
+
+| Horaire (UTC) | Commande | Base touchée |
+|---|---|---|
+| `0 11 * * 0` | `ag4_duckdb_maintenance.py --rebuild` | `ag4_v3` |
+| `30 7 * * 0` | `defrag_duckdb.py --apply` | `ag1_v4_consensus`, `ag2_v3`, `ag3_v2`, `ag4_spe_v2`, `yf_enrichment_v1` |
+| `35 * * * 1-5` | `/opt/trader-ia/finnhub/run_free_news.sh` | `ag4_spe_v2` (staging) |
+| `5,35 * * * *` | `fx_normalize_fills.py` | `ag1_v4_consensus` |
+| `45 * * * *` | `ag3-predictive/run_scheduled.sh` | stockage `ag3-predictive` |
+| `0 20 * * *` | `/opt/trader-ia/fx-costs/run_collector.sh` | `broker_costs` |
+
+Conséquence pour la contention : `fx_normalize_fills.py` (minutes 05 et 35) et les minuteurs des lots lisent ou
+écrivent autour de `ag1_v4_consensus.duckdb` ; en tenir compte avant de déplacer AG1 (17:10) ou AG1-PF (H+15).
